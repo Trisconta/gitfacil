@@ -39,10 +39,39 @@ def do_script(args):
 
 class Explains:
     """ Abstract simple class. """
-    do_sort = True
+    do_sort = False
+
+    def end_summary(self):
+        self._print_summary("+")
+
+    def _print_summary(self, achr="-"):
+        print(achr * 75)
 
 
-class SubmoduleExplainer(Explains):
+class GitSubmodule(Explains):
+    """ Official '.gitmodules' configuration keys recognized by Git:
+  - path (required): Relative path to the submodule directory.
+  - url (required): Remote repository URL or relative path.
+  - update (official): Accepts 'checkout', 'rebase', 'merge', or 'none'
+    (tells Git to skip this submodule during 'git submodule update --init').
+  - branch (official): Remote branch name to track when using '--remote'.
+  - fetchRecurseSubmodules (official): Controls recursive fetching (true/false/on-demand).
+  - ignore (official): Ignores changes in 'git status' ('all', 'dirty', 'untracked', 'none').
+  - shallow (official): Recommends shallow clones when initializing ('true' or 'false').
+
+Custom metadata keys supported by this script (ignored safely by Git):
+  - role: Defines priority ('required' or 'optional').
+  - description: Human-readable summary of the submodule's purpose.
+    """
+    _keying = (
+        "path", "url",
+        "update",	# usually checkout
+        "branch",	# usually master
+        "ignore",	# usually none (GIT will not ignore that submodule!)
+    )
+
+
+class SubmoduleExplainer(GitSubmodule):
     """
     Inspects and explains the state of Git submodules recursively.
     Reads native '.gitmodules' flags (update = none) and custom metadata
@@ -90,7 +119,7 @@ class SubmoduleExplainer(Explains):
             role = reader.get_value("role", default="required")
             description = reader.get_value("description", default="")
 
-            is_optional = (update_mode == "none") or role.startswith("optional")
+            is_optional = (update_mode == "none") or (role == "optional")
             role_tag = f"role: {role}"
 
             # 1. Check if the submodule is initialized ('-' prefix)
@@ -106,7 +135,7 @@ class SubmoduleExplainer(Explains):
                     print(f"{indent}[-] {sm.path} ({role_tag}) -> [ERROR - REQUIRED MISSING]")
                     print(f"{indent}    |-- Status : Uninitialized / Not checked out.")
                     if description:
-                        print(f"{indent}    |-- Note   : {description}")
+                        print(f"{indent}    |-- Desc.  : {description}")
                     print(f"{indent}    |-- Parent : Expects commit {sm.hexsha[:7]}")
                     print(f"{indent}    +-- Action : Run 'git submodule update --init {sm.path}'\n")
                 continue
@@ -120,10 +149,9 @@ class SubmoduleExplainer(Explains):
             is_different_commit = expected_sha != actual_sha
             prefix = "+" if is_different_commit else " "
             ref_info = self._get_ref_description(sub_repo)
-
             print(f"{indent}[{prefix}] {sm.path} ({role_tag}) -> {ref_info}")
             if description:
-                print(f"{indent}    |-- Note   : {description}")
+                print(f"{indent}    |-- Desc.  : {description}")
 
             # Explain commit pointer mismatch ('+' prefix)
             if is_different_commit:
