@@ -74,20 +74,20 @@ class SubmoduleExplainer(GitSubmodule):
     def repository_path(self) -> str:
         return self._repo_path
 
-    def inspect_all(self, recursive: bool = True) -> None:
+    def inspect_all(self, recursive: bool = True):
         """Starts the inspection from the root repository."""
         root_name = Path(self.repo.working_dir).name
         print(f"[ROOT REPO] {root_name}")
         print("=" * 70)
-        self._inspect_repo(self.repo, level=0, recursive=recursive)
+        return self._inspect_repo(self.repo, level=0, recursive=recursive)
 
-    def _inspect_repo(self, current_repo: git.Repo, level: int, recursive: bool) -> None:
+    def _inspect_repo(self, current_repo: git.Repo, level: int, recursive: bool):
         indent = "    " * level
         submodules = current_repo.submodules
         if not submodules:
-            if level == 0:
+            if level <= 0:
                 print("This repository has no submodules.")
-            return
+            return False
 
         for sm in submodules:
             sm_path = Path(current_repo.working_dir) / sm.path
@@ -141,6 +141,8 @@ class SubmoduleExplainer(GitSubmodule):
             if recursive and sub_repo.submodules:
                 print(f"{indent}    [NESTED SUBMODULES inside '{sm.path}']")
                 self._inspect_repo(sub_repo, level + 1, recursive)
+
+        return True
 
     def _get_ref_desc(self, sub_repo: git.Repo, debug = 0) -> str:
         """ Whatever user prefers! """
