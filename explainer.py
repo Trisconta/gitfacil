@@ -142,7 +142,7 @@ class SubmoduleExplainer(GitSubmodule):
             role = reader.get_value("role", default="required")
             description = reader.get_value("description", default="")
 
-            is_optional = (update_mode == "none") or (role == "optional")
+            is_optional = (update_mode == "none") or (role in ("optional", "opt-in"))
             role_tag = f"role: {role}"
 
             # 1. Check if the submodule is initialized ('-' prefix)

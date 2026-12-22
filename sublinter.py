@@ -1,5 +1,11 @@
 """ submodule linter, for improving explainer.py experience!
 
+Submodule 'role':
+	1. required (default):, everything mostly in update=checkout;
+	2. optional: lazy existence, may not be initialized;
+	3. opt-in: part of a group of submodules, either all or none.
+	   (no grouping supported currently)
+
 (c)2026  Henrique Moreira (part of Trisconta)
 """
 
@@ -24,7 +30,7 @@ class SubmoduleLinter(SubmoduleExplainer):
         "ignore": {"all", "dirty", "untracked", "none"},
         "fetchRecurseSubmodules": {"true", "false", "on-demand"},
         "shallow": {"true", "false"},
-        "role": {"required", "optional"},
+        "role": {"required", "optional", "opt-in"},
     }
 
     def __init__(self, repo_path: str = "."):
@@ -213,7 +219,9 @@ class SubmoduleLinter(SubmoduleExplainer):
                         f"Unknown metadata key '{key} = {val}' in '.gitmodules'.",
                         indent,
                     )
-                elif key in self.VALID_VALUES and val not in self.VALID_VALUES[key]:
+                    continue
+                #print("::: CHECKING:", key, [val], self.VALID_VALUES.get(key))
+                if key in self.VALID_VALUES and val not in self.VALID_VALUES[key]:
                     allowed = ", ".join(sorted(self.VALID_VALUES[key]))
                     self._add_error(
                         sub_name,
