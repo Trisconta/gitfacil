@@ -104,6 +104,14 @@ class SubmoduleExplainer(GitSubmodule):
         except git.InvalidGitRepositoryError:
             raise ValueError(f"Path '{Path(repo_path).resolve()}' is not a valid Git repository.")
 
+    def short_desc(self) -> str:
+        """ Short module/ submodule description. """
+        astr = (
+            str(Path(self.repo_path).resolve())
+            if self.repo_path == "." else self.repo_path
+        )
+        return astr
+
     def inspect_all(self, recursive: bool = True):
         """Starts the inspection from the root repository."""
         root_name = Path(self.repo.working_dir).name
@@ -128,7 +136,6 @@ class SubmoduleExplainer(GitSubmodule):
 
         for sm in submodules:
             sm_path = Path(current_repo.working_dir) / sm.path
-
             # Read metadata from .gitmodules
             reader = sm.config_reader()
             update_mode = reader.get_value("update", default="checkout")

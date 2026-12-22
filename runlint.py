@@ -16,14 +16,13 @@ def main():
 
 
 def do_lint(args):
-    param = args if args else ["."]
+    param = args if args else [""]
     invalids = {}
     for path in param:
-        print("linter for:", path)
         linter = SubmoduleLinter(path)
         valid = linter.lint_all(recursive=True)
         if not valid:
-            invalids[linter.repo_path] = (
+            invalids[linter.short_desc()] = (
                 linter.original_path,
                 linter.errors,
                 linter.warnings,
