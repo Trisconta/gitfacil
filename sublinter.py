@@ -3,30 +3,10 @@
 (c)2026  Henrique Moreira (part of Trisconta)
 """
 
-import sys
 import configparser
 from pathlib import Path
 import git
 from .explainer import SubmoduleExplainer
-
-
-def main():
-    do_test(sys.argv[1:])
-
-
-def do_test(args):
-    param = args if args else ["."]
-    invalids = 0
-    for path in param:
-        print("linter for:", path)
-        linter = SubmoduleLinter(path)
-        valid = linter.lint_all(recursive=True)
-        assert isinstance(valid, bool), "test?"
-        invalids += int(not valid)
-        linter.end_summary()
-    if invalids:
-        print("Invalid .gitmodule(s):", invalids)
-    return invalids > 0
 
 
 class SubmoduleLinter(SubmoduleExplainer):
@@ -265,7 +245,3 @@ class SubmoduleLinter(SubmoduleExplainer):
                 )
         except git.GitCommandError:
             pass
-
-
-if __name__ == "__main__":
-    main()
