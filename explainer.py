@@ -2,6 +2,8 @@
 
 """ Python GIT explainer!
 
+With 'update/ role/ description' reader!
+
 (c)2026  Henrique Moreira (part of Trisconta)
 """
 
@@ -11,93 +13,102 @@ import git
 
 # pylint: disable=missing-function-docstring,raise-missing-from
 
+DEFAULT_RECURSE = False
+
 
 def main():
-    res = do_script(sys.argv[1:])
-    if res is None:
-        print(f"""{__file__} [options] [path]
-
-Options are:
-	-r	Recursive
-	-d	Alternate reference description
-""")
-    sys.exit(0 if res is None else res)
+    do_script(sys.argv[1:])
 
 
 def do_script(args):
-    param = args
-    opts = {
-        "r": False,	# Recursive
-        "d": False,	# Alternative description
-    }
-    while param and param[0].startswith("-"):
-        if param[0] in ("-r", "-d"):
-            opts[param[0][1:]] = True
-            del param[0]
-            continue
-        return None
-    param = param if param else ["."]
-    e_opts = {
-        "ref-desc": 1,
-    }
-    for path in param:
-        if opts["d"]:
-            explainer = SubmoduleExplainer(path, e_opts)
-        else:
-            explainer = SubmoduleExplainer(path)
-        explainer.inspect_all(recursive=opts["r"])
-    return 0
+    param = (
+        args if args
+        else ["r" if DEFAULT_RECURSE else "n", "."]
+    )
+    whot, rest = param[0], param[1:]
+    assert whot in "nr", f"Letter invalid: {repr(whot)}"
+    if not rest:
+        rest = [""]
+    explainer = None
+    for path in rest:
+        explainer = SubmoduleExplainer(path)
+        do_rec = whot == "r"
+        explainer.inspect_all(recursive=do_rec)
+    return explainer
 
 
-class GitSubmodule:
-    """ A brief abstract class. """
-    debug = 0
+class Explains:
+    """ Abstract simple class. """
+    do_sort = True
 
 
-class SubmoduleExplainer(GitSubmodule):
-    """ Inspects and explains the state of Git submodules recursively.
-    Translates 'git submodule' prefixes (+, -, ' ') and internal states
-    (dirty working tree, untracked files, detached HEAD) into plain English.
+class SubmoduleExplainer(Explains):
     """
-    def __init__(self, repo_path: str = ".", opts = None, name = "S"):
-        self.name = name
-        assert isinstance(repo_path, str), name
-        self._repo_path = repo_path
-        self._opts = {
-            "ref-desc": 2,
-        } if opts is None else opts
+    Inspects and explains the state of Git submodules recursively.
+    Reads native '.gitmodules' flags (update = none) and custom metadata
+    (role, description) to distinguish required vs. optional submodules.
+    """
+    def __init__(self, repo_path: str = "."):
+        assert isinstance(repo_path, str), "Invalid repo_path"
+        self.original_path = repo_path
+        if not repo_path:
+            repo_path = str(Path.cwd())
+        self.repo_path = repo_path
         try:
             self.repo = git.Repo(repo_path, search_parent_directories=True)
         except git.InvalidGitRepositoryError:
-            raise ValueError(f"Path '{repo_path}' is not a valid Git repository.")
+            raise ValueError(f"Path '{Path(repo_path).resolve()}' is not a valid Git repository.")
 
-    def repository_path(self) -> str:
-        return self._repo_path
-
-    def inspect_all(self, recursive: bool = True) -> None:
+    def inspect_all(self, recursive: bool = True):
         """Starts the inspection from the root repository."""
         root_name = Path(self.repo.working_dir).name
-        print(f"[ROOT REPO] {root_name}")
-        print("=" * 70)
-        self._inspect_repo(self.repo, level=0, recursive=recursive)
+        hint = (
+            "" if self.repo_path == "."
+            else f" at: {self.repo_path}"
+        )
+        print(f"[ROOT REPO] {root_name}{hint}")
+        print("=" * 75)
+        return self._inspect_repo(self.repo, level=0, recursive=recursive)
 
-    def _inspect_repo(self, current_repo: git.Repo, level: int, recursive: bool) -> None:
+    def _inspect_repo(self, current_repo: git.Repo, level: int, recursive: bool):
         indent = "    " * level
-        submodules = current_repo.submodules
+        if self.do_sort:
+            submodules = sorted(current_repo.submodules, key=lambda s: s.path)
+        else:
+            submodules = current_repo.submodules
         if not submodules:
-            if level == 0:
+            if level <= 0:
                 print("This repository has no submodules.")
-            return
+            return False
 
         for sm in submodules:
             sm_path = Path(current_repo.working_dir) / sm.path
 
+            # Read metadata from .gitmodules
+            reader = sm.config_reader()
+            update_mode = reader.get_value("update", default="checkout")
+            role = reader.get_value("role", default="required")
+            description = reader.get_value("description", default="")
+
+            is_optional = (update_mode == "none") or role.startswith("optional")
+            role_tag = f"role: {role}"
+
             # 1. Check if the submodule is initialized ('-' prefix)
             if not sm.module_exists() or not (sm_path / ".git").exists():
-                print(f"{indent}[-] {sm.path}")
-                print(f"{indent}    |-- Status : Uninitialized / Not checked out.")
-                print(f"{indent}    |-- Parent : Expects commit {sm.hexsha[:7]}")
-                print(f"{indent}    +-- Action : Run 'git submodule update --init {sm.path}'\n")
+                if is_optional:
+                    print(f"{indent}[-] {sm.path} ({role_tag}) -> [OPTIONAL - OK]")
+                    print(f"{indent}    |-- Status : Uninitialized (expected via 'update = {update_mode}').")
+                    if description:
+                        print(f"{indent}    |-- Desc.  : {description}")
+                    print(f"{indent}    |-- Parent : Expects commit {sm.hexsha[:7]}")
+                    print(f"{indent}    +-- Hint   : To enable, run 'git submodule update --init --checkout {sm.path}'\n")
+                else:
+                    print(f"{indent}[-] {sm.path} ({role_tag}) -> [ERROR - REQUIRED MISSING]")
+                    print(f"{indent}    |-- Status : Uninitialized / Not checked out.")
+                    if description:
+                        print(f"{indent}    |-- Note   : {description}")
+                    print(f"{indent}    |-- Parent : Expects commit {sm.hexsha[:7]}")
+                    print(f"{indent}    +-- Action : Run 'git submodule update --init {sm.path}'\n")
                 continue
 
             # Access the internal repository of the submodule
@@ -108,9 +119,11 @@ class SubmoduleExplainer(GitSubmodule):
             # 2. Determine prefix ('+' or ' ') and HEAD reference
             is_different_commit = expected_sha != actual_sha
             prefix = "+" if is_different_commit else " "
-            ref_info = self._get_ref_desc(sub_repo, self.debug)
+            ref_info = self._get_ref_description(sub_repo)
 
-            print(f"{indent}[{prefix}] {sm.path} -> {ref_info}")
+            print(f"{indent}[{prefix}] {sm.path} ({role_tag}) -> {ref_info}")
+            if description:
+                print(f"{indent}    |-- Note   : {description}")
 
             # Explain commit pointer mismatch ('+' prefix)
             if is_different_commit:
@@ -141,42 +154,21 @@ class SubmoduleExplainer(GitSubmodule):
             if recursive and sub_repo.submodules:
                 print(f"{indent}    [NESTED SUBMODULES inside '{sm.path}']")
                 self._inspect_repo(sub_repo, level + 1, recursive)
+        return True
 
-    def _get_ref_desc(self, sub_repo: git.Repo, debug = 0) -> str:
-        """ Whatever user prefers! """
-        desc = self._opts["ref-desc"]
-        astr = (
-            self._get_ref_description_2(sub_repo) if desc == 2
-            else self._get_ref_description_1(sub_repo)
-        )
-        res = (
-            f"***{repr(desc)}***" + astr if debug > 0
-            else astr
-        )
-        return res
-
-    def _get_ref_description_1(self, sub_repo: git.Repo) -> str:
-        """Describes the submodule HEAD state (active branch or detached HEAD)."""
-        if not sub_repo.head.is_detached:
-            return f"Active branch: '{sub_repo.active_branch.name}'"
-        try:
-            # Equivalent to 'git submodule' output (e.g., 1.03.33-1-g512bdd6)
-            desc = sub_repo.git.describe("--tags", "--always")
-            return f"Detached HEAD (no active branch) -> '{desc}'"
-        except git.GitCommandError:
-            return f"Detached HEAD -> {sub_repo.head.commit.hexsha[:7]}"
-
-    def _get_ref_description_2(self, sub_repo: git.Repo) -> str:
+    def _get_ref_description(self, sub_repo: git.Repo) -> str:
         """Describes the submodule HEAD state (active branch, detached HEAD, and nearest tag)."""
         try:
             tag_desc = sub_repo.git.describe("--tags", "--always")
         except git.GitCommandError:
             tag_desc = sub_repo.head.commit.hexsha[:7]
+
         if not sub_repo.head.is_detached:
             branch_name = sub_repo.active_branch.name
             if tag_desc != sub_repo.head.commit.hexsha[:7]:
                 return f"Active branch: '{branch_name}' (nearest tag: '{tag_desc}')"
             return f"Active branch: '{branch_name}'"
+
         return f"Detached HEAD (no active branch) -> '{tag_desc}'"
 
 
